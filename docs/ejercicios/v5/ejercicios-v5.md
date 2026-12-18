@@ -32,7 +32,7 @@ Compara el resultado de cancelar una autorización con reembolsar un pago captur
 
 ### Ejercicio 4 — Reembolsos parciales
 
-Para un pago capturado de 10 000 unidades menores, registra reembolsos de 2 500, 3 000 y 4 500. Intenta luego reembolsar una unidad adicional.
+Para un pago capturado de 100.00, registra reembolsos de 25.00, 30.00 y 45.00. Intenta luego reembolsar 0.01 adicional.
 
 **Criterios de validación:** los tres primeros suman exactamente el importe capturado; el pago termina `REFUNDED`; el último intento se rechaza sin efecto.
 

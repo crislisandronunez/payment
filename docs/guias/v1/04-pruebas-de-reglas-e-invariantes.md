@@ -6,9 +6,12 @@ Convertir las reglas de V1 en ejemplos verificables que detecten tanto resultado
 
 ## Capas de prueba
 
-- **Pruebas de reglas de dominio:** comprueban importes, propiedad, saldo suficiente, origen/destino y resultados aceptados o rechazados sin depender de una base de datos.
-- **Pruebas de integración:** más adelante verificarán persistencia, transacciones y restricciones reales. Se desarrollarán con V2.
-- **Pruebas de contrato:** comprobarán que la API comunica el resultado documentado. Se aplicarán al implementar la API.
+- **Pruebas de reglas de dominio:** comprueban importes, propiedad, saldo suficiente, origen/destino y resultados aceptados o rechazados sin depender de una base de datos. Pueden usar objetos temporales como datos de prueba; eso no constituye almacenamiento de la aplicación.
+- **Pruebas de Application:** comprueban que los casos de uso coordinan las reglas y llaman a los puertos correspondientes mediante pruebas unitarias.
+- **Pruebas de integración:** verifican persistencia, transacciones y restricciones reales. Se desarrollan con V2.
+- **Pruebas de contrato:** comprueban que la API comunica el resultado documentado. El contrato se define en V1 y su verificación end-to-end se realiza cuando la API opera con persistencia en V2.
+
+V1 implementa los casos de uso de Application, pero no implementa un repositorio en memoria para conservar datos entre llamadas. Los flujos que necesitan estado persistente se ejecutan como pruebas de integración al completar V2.
 
 Las pruebas deben verificar el comportamiento observable del negocio, no detalles internos accidentales como nombres de métodos o estructura de paquetes.
 

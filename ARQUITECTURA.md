@@ -8,9 +8,9 @@
 
 Este documento define cómo organizar el código de Playment para que sus reglas financieras sean claras, comprobables y puedan evolucionar a través de las nueve versiones.
 
-Playment se implementa como **un único servicio desplegable y un único módulo Maven**. La arquitectura hexagonal separa el dominio y los casos de uso de los detalles de entrada, persistencia, mensajería y proveedores simulados. No se crean microservicios separados para cada capacidad ni para los simuladores.
+Durante V1–V9, Playment se implementa como **un único servicio desplegable y un único proyecto Maven**, organizado como monolito modular. Cada módulo representa una capacidad del negocio y contiene sus propias capas `domain`, `application` e `infrastructure`. Los módulos comparten proceso, pero sus límites se protegen mediante contratos públicos y reglas de dependencias.
 
-La arquitectura acompaña el alcance de cada versión: se incorpora cada adaptador y dependencia cuando una versión lo necesita. El árbol de paquetes de este documento es una referencia de destino, no una indicación de crear desde el principio paquetes vacíos para todas las versiones.
+La arquitectura acompaña el alcance de cada versión: se incorpora cada adaptador y dependencia cuando una versión lo necesita. Este documento describe la organización objetivo del proyecto; los contratos funcionales siguen definidos por los modelos de negocio y las guías de cada versión. No se crean microservicios de negocio independientes durante V1–V9.
 
 Playment es un laboratorio educativo: no procesa dinero real ni se conecta con instituciones o redes de pago reales.
 
@@ -20,73 +20,70 @@ Playment es un laboratorio educativo: no procesa dinero real ni se conecta con i
 2. **Dominio independiente de frameworks.** Las reglas financieras y los objetos de dominio no importan Spring, JPA, Kafka, Redis ni clientes HTTP.
 3. **Casos de uso como punto de coordinación.** La aplicación valida el flujo, invoca el dominio y coordina los puertos necesarios sin conocer las tecnologías que los implementan.
 4. **Adaptadores reemplazables.** REST, PostgreSQL, Redis, Kafka y los simuladores se conectan mediante puertos; las implementaciones concretas quedan fuera del núcleo.
-5. **La base de datos es la fuente de verdad financiera.** La caché acelera lecturas, pero nunca determina saldos ni reemplaza el ledger.
-6. **Las transacciones locales protegen invariantes.** Las escrituras financieras relacionadas y el registro outbox se confirman juntos cuando corresponda. No se mantienen transacciones de base de datos abiertas durante llamadas de red a simuladores.
-7. **Las fallas distribuidas se resuelven explícitamente.** Idempotencia, outbox/inbox, reintentos, estados pendientes y compensaciones se modelan en sus respectivos casos de uso; no se asume una transacción distribuida.
-8. **La configuración y la infraestructura no cambian las reglas del negocio.** Los entornos pueden sustituir adaptadores sin alterar el contrato financiero.
+5. **Módulos por capacidad.** Cada capacidad mantiene su dominio, aplicación e infraestructura. Los detalles internos de un módulo no son dependencias disponibles para los demás.
+6. **Comunicación entre módulos por puertos públicos.** Los dominios y las aplicaciones de un módulo no importan paquetes de otros módulos. Solo un adaptador de infraestructura puede invocar el contrato público de otra capacidad; el módulo de destino no conoce al consumidor.
+7. **La base de datos es la fuente de verdad financiera desde V2.** No se implementa un repositorio en memoria como sustituto. En V1 se implementan el dominio y los casos de uso mediante puertos y se verifican con pruebas unitarias.
+8. **Las transacciones locales protegen invariantes.** Las escrituras financieras relacionadas y el registro outbox se confirman juntos cuando corresponda. No se mantienen transacciones de base de datos abiertas durante llamadas a dependencias externas.
+9. **Las fallas distribuidas se resuelven explícitamente.** Idempotencia, outbox/inbox, reintentos, estados pendientes y compensaciones se modelan en sus respectivos casos de uso; no se asume una transacción distribuida.
+10. **La configuración y la infraestructura no cambian las reglas del negocio.** Los entornos pueden sustituir adaptadores sin alterar el contrato financiero.
 
-## 3. Capas y dirección de dependencias
+## 3. Módulos, capas y dependencias
+
+Cada módulo de capacidad encapsula su dominio y sus casos de uso. La organización por capacidad evita que Customer, Account, Transfer u otra área se conviertan en paquetes globales compartidos sin propietario claro.
 
 ```text
-Adaptadores de entrada
-        |
-        v
-Puertos de entrada / Casos de uso
-        |
-        +------> Dominio
-        |
-        v
-Puertos de salida
-        ^
-        |
-Adaptadores de salida
+Módulo consumidor
+  application ──> puerto de salida propio <── infrastructure adapter
+                                                │
+                                                └──> contrato público de otra capacidad
 ```
 
-La dirección de dependencias del código apunta hacia el núcleo:
+Dentro de cada módulo, la dirección de dependencias apunta hacia el núcleo:
 
-- Los adaptadores de entrada llaman a puertos de entrada.
-- Los casos de uso dependen de conceptos del dominio y de puertos de salida.
-- Los adaptadores de salida implementan puertos de salida.
-- El dominio no depende de la aplicación ni de los adaptadores.
-- La configuración inicia y conecta las implementaciones concretas.
+- Los adaptadores de entrada llaman a los puertos de entrada de su módulo.
+- La aplicación depende del dominio de su módulo y de sus propios puertos de salida.
+- Los adaptadores de salida implementan los puertos de salida de su módulo.
+- El dominio no depende de la aplicación, la infraestructura ni otros módulos.
+- El adaptador de infraestructura que integra dos capacidades implementa un puerto de salida del módulo consumidor y llama al contrato público del módulo proveedor.
+- La configuración propia de cada módulo conecta sus casos de uso y adaptadores internos. El arranque inicia la aplicación sin implementar lógica de negocio.
 
-Los puertos son interfaces propiedad del núcleo que expresan lo que este necesita o expone. No deben copiar tipos de framework ni modelos de transporte. Los DTO HTTP, entidades ORM y mensajes Kafka se convierten a tipos propios del núcleo en el límite del adaptador.
+Los puertos pertenecen al módulo que los ofrece o los necesita. Los puertos de entrada forman parte del contrato público de una capacidad; los puertos de salida describen lo que esa capacidad necesita. Los contratos entre módulos usan identificadores y tipos explícitos, no entidades internas del dominio, DTO HTTP, entidades ORM ni mensajes Kafka.
+
+### Regla de dependencias entre capacidades
+
+1. `customer.application` y `customer.domain` no importan nada de `account`, `transfer` ni otros módulos.
+2. Si `account.application` necesita verificar un cliente, declara su propio puerto de salida, por ejemplo `CustomerLookup`.
+3. Un adaptador de `account.infrastructure` implementa ese puerto y consulta el puerto público de lectura expuesto por `customer.application`.
+4. El adaptador traduce el resultado al contrato de Account; no expone ni devuelve el agregado interno `Customer`.
+5. La misma regla se aplica a cualquier pareja de módulos. No se permiten dependencias inversas ni ciclos.
+
+El punto de arranque no implementa integraciones entre capacidades; esas integraciones pertenecen a los adaptadores de infraestructura del módulo consumidor.
 
 ## 4. Estructura de paquetes objetivo
 
 ```text
 src/main/java/com/cristian/playment/
 ├── PlaymentApplication.java
+├── customer/                 # Cada capacidad usa el patrón domain/application/infrastructure
+├── account/
+├── transfer/
+├── ledger/                   # Movimientos contables e invariantes del ledger
+├── payment/
+├── reconciliation/
+├── notification/
+└── bootstrap/
+    └── config/
+
+Cada capacidad contiene:
+<capacidad>/
 ├── domain/
-│   ├── account/
-│   ├── customer/
-│   ├── transfer/
-│   ├── ledger/
-│   ├── payment/
-│   ├── reconciliation/
-│   └── notification/
 ├── application/
-│   ├── port/
-│   │   ├── in/
-│   │   └── out/
+│   ├── port/in/
+│   ├── port/out/
 │   └── service/
-├── adapter/
-│   ├── in/
-│   │   ├── web/
-│   │   └── messaging/
-│   │       └── kafka/
-│   └── out/
-│       ├── persistence/
-│       │   └── postgres/
-│       ├── cache/
-│       │   └── redis/
-│       ├── messaging/
-│       │   └── kafka/
-│       ├── payment/
-│       │   └── simulator/
-│       └── settlement/
-│           └── simulator/
-└── config/
+└── infrastructure/
+    ├── in/
+    └── out/
 
 src/main/resources/
 ├── application.yaml
@@ -94,9 +91,13 @@ src/main/resources/
     └── migration/
 
 src/test/java/com/cristian/playment/
-├── domain/
-├── application/
-├── adapter/
+├── customer/                 # Pruebas paralelas a las capas de cada capacidad
+├── account/
+├── transfer/
+├── ledger/
+├── payment/
+├── reconciliation/
+├── notification/
 └── architecture/
 ```
 
@@ -106,76 +107,58 @@ Se agregan paquetes solo cuando la versión correspondiente introduce esa capaci
 
 ### `domain`
 
-Contiene las reglas financieras y conceptos del negocio: importes, cuentas, transferencias, movimientos contables, pagos, reembolsos, conciliación y estados válidos.
+Cada módulo tiene su propio dominio con conceptos y reglas de su capacidad. Transfer modela las transferencias; Ledger modela los movimientos contables y sus invariantes. Los módulos que manejan dinero definen sus propios value objects monetarios (`MoneyAccount`, `MoneyTransfer`, `MoneyLedger`, según corresponda), sin depender de un módulo compartido. Cada value object contiene el importe y la moneda de su capacidad. Los importes usan `BigDecimal` con escala 2; no se utiliza `float` ni `double` para dinero.
 
 - Protege invariantes como saldo no negativo, movimientos equilibrados e importes válidos.
+- `MoneyAccount` es el tipo del saldo de Account y reemplaza a `Balance`; `MoneyLedger` registra explícitamente el importe y la moneda de cada movimiento.
+- El formato de presentación del dinero pertenece a los adaptadores, no a los value objects del dominio.
 - Expresa las transiciones de estado permitidas.
+- No importa clases de dominio de otros módulos; las referencias a otra capacidad se expresan mediante identificadores o contratos.
 - No contiene controladores, repositorios ORM, consultas SQL, anotaciones de Spring ni llamadas de red.
 - No representa una tabla de base de datos: un agregado se diseña para proteger una regla de consistencia del negocio.
 
-### `application.port.in`
+### `application`
 
-Declara las operaciones que el sistema ofrece a sus adaptadores de entrada, por ejemplo `TransferFunds`, `GetAccountBalance`, `CapturePayment` o `ReconcileSettlement`.
+Cada módulo declara sus casos de uso, comandos/consultas y puertos de entrada y salida.
 
-Los puertos reciben comandos o consultas con tipos de aplicación, no objetos `HttpRequest`, entidades JPA ni mensajes Kafka.
+Los casos de uso coordinan dominio y puertos propios; no importan infraestructura ni implementaciones de otros módulos. Cuando requieren otra capacidad, dependen de un puerto de salida propio, no de sus repositorios ni entidades internas.
 
-### `application.service`
+### `infrastructure`
 
-Implementa los casos de uso. Coordina validaciones de flujo, carga y persistencia de agregados, invocación del dominio, autorización contextual cuando corresponda y publicación mediante puertos.
+Cada módulo contiene los adaptadores de entrada y salida que traducen contratos externos a sus puertos. Los adaptadores de integración entre capacidades viven en infraestructura del módulo consumidor y son el único código de negocio que importa contratos públicos de otra capacidad.
 
-La aplicación no debe duplicar reglas que pertenecen al dominio ni exponer detalles de infraestructura. Las operaciones de lectura y escritura pueden tener caminos diferentes si eso simplifica el caso de uso sin debilitar las invariantes.
+Los adaptadores de persistencia, mensajería, caché y simuladores traducen a las tecnologías concretas. En V1–V9, los simuladores son adaptadores del mismo Playment: emulan contratos y fallos de proveedor, pero no constituyen microservicios de negocio independientes ni se conectan a redes de pago reales.
 
-### `application.port.out`
+### `bootstrap`
 
-Declara las capacidades externas que necesita la aplicación, por ejemplo:
-
-- Cargar y guardar cuentas, transferencias, ledger y pagos.
-- Reservar y completar claves idempotentes.
-- Solicitar operaciones a un proveedor de pago o liquidación simulado.
-- Guardar y publicar eventos, administrar inbox/outbox y registrar intentos.
-- Consultar o actualizar lecturas en caché cuando esa optimización exista.
-- Obtener tiempo, identificadores u otros recursos que deban controlarse en pruebas.
-
-Los puertos deben reflejar necesidades del caso de uso, no ser una capa genérica que replique todas las operaciones de una tecnología.
-
-### `adapter.in`
-
-Traduce entradas externas al modelo de aplicación y convierte resultados o errores a contratos de transporte.
-
-- `web`: endpoints REST, autenticación/autorización técnica, validación de formato, DTO HTTP y mapeo de errores.
-- `messaging.kafka`: consumidores que convierten mensajes en comandos de aplicación y aplican las reglas de confirmación y offset establecidas para V6–V9.
-
-Un controlador no contiene reglas de saldo, transiciones de pago ni lógica de persistencia.
-
-### `adapter.out`
-
-Implementa los puertos de salida y traduce entre los tipos del núcleo y la tecnología concreta.
-
-- `persistence.postgres`: repositorios SQL/ORM, mapeadores, migraciones y restricciones de integridad.
-- `cache.redis`: caché descartable con expiración e invalidación definidas; ante fallo debe seguirse la política de degradación de V8/V9.
-- `messaging.kafka`: publicación y consumo, outbox/inbox, reintentos y DLQ según los contratos de V6.
-- `payment.simulator` y `settlement.simulator`: proveedores falsos controlables para practicar latencia, errores, timeout y resultados inciertos.
-
-Los simuladores son adaptadores del mismo Playment. No son servicios de negocio independientes ni deben introducir conexiones con proveedores reales.
-
-### `config`
-
-Contiene el cableado de dependencias, configuración de Spring y opciones por entorno. No contiene reglas financieras. Las credenciales y secretos se suministran por configuración segura y no se versionan.
+Contiene el punto de entrada y configuración global del servicio. El cableado interno de cada capacidad se mantiene en su propia infraestructura. El arranque no importa paquetes de capacidades para integrar módulos ni contiene reglas financieras.
 
 ## 6. Organización por capacidad
 
-El árbol puede agruparse por capas —como en el ejemplo— mientras el proyecto es pequeño. Dentro de cada capa se agrupan los tipos por capacidad (`transfer`, `payment`, etc.) para evitar paquetes globales con clases sin relación.
+Todas las capacidades siguen el mismo patrón vertical:
 
-Al crecer, cada capacidad puede hacerse más visible en todas las capas sin convertirse automáticamente en un módulo o servicio separado. La separación física solo se reconsiderará si existe una necesidad demostrable y no como requisito para aplicar arquitectura hexagonal.
+```text
+<capacidad>/
+├── domain/
+├── application/
+│   ├── port/in/
+│   ├── port/out/
+│   └── service/
+└── infrastructure/
+    ├── in/
+    └── out/
+```
+
+Las capacidades previstas son `customer`, `account`, `transfer`, `ledger`, `payment`, `reconciliation` y `notification`. Transfer y Ledger son módulos independientes; sus interacciones siguen la regla de puertos y adaptadores entre capacidades. Los adaptadores concretos se agregan en la capacidad que los utiliza; no se crean paquetes vacíos para capacidades aún no introducidas.
 
 ## 7. Flujos arquitectónicos importantes
 
-### Transferencia interna
+### Transferencia interna (flujo persistido desde V2)
 
-1. El adaptador REST autentica la solicitud, valida su forma y llama al puerto de entrada.
-2. El caso de uso obtiene las cuentas mediante puertos y aplica las reglas de propiedad y elegibilidad.
+1. El adaptador REST autentica la solicitud, valida su forma y llama al puerto de entrada. El contrato y el caso de uso se definen en V1; la ejecución end-to-end con estado durable espera a que V2 incorpore persistencia.
+2. El caso de uso de Transfer obtiene las cuentas mediante los puertos públicos necesarios y aplica las reglas de propiedad y elegibilidad. Las llamadas a Account se realizan mediante un puerto de salida de Transfer y un adaptador de integración.
 3. El dominio valida importe, fondos y las invariantes de la transferencia.
-4. El adaptador de persistencia guarda la transferencia y sus movimientos en una transacción local atómica.
+4. Transfer coordina el registro de la operación con Ledger mediante sus puertos de salida y los adaptadores de integración correspondientes. La transferencia y sus dos movimientos contables se guardan en una única transacción local atómica.
 5. Se devuelve el resultado del caso de uso y el adaptador REST lo convierte a respuesta HTTP.
 
 Un rechazo no debe dejar movimientos parciales. La persistencia debe hacer cumplir las invariantes también bajo concurrencia, no solo confiar en una lectura previa del saldo.
@@ -192,23 +175,35 @@ Cuando un cambio financiero requiere notificación, el cambio de negocio y el re
 
 La aplicación consulta mediante un puerto. El adaptador de caché puede responder desde Redis o recurrir a PostgreSQL según la política definida. Una falla o pérdida de caché no altera los saldos; los datos se reconstruyen desde la fuente persistente. El comportamiento de fallback y su medición siguen V8.
 
+### Integración entre capacidades
+
+Las interacciones entre capacidades atraviesan un puerto del módulo consumidor y un adaptador de integración de su infraestructura. Dentro del monolito, el adaptador invoca el contrato público del módulo proveedor localmente; no convierte la interacción en una llamada de red ni aplica patrones de resiliencia distribuida a una llamada en proceso.
+
+Las llamadas a PostgreSQL, Kafka, Redis y al proveedor simulado sí atraviesan adaptadores de salida. Los timeouts, reintentos, circuit breaker y bulkhead de V7 se aplican al límite del proveedor simulado, donde se ensayan respuestas controladas, demoras, fallas y resultados inciertos.
+
 ## 8. Evolución de la arquitectura por versión
 
 | Versión | Incorporación arquitectónica |
 |---|---|
-| V1 | Dominio de cuentas, transferencias y ledger; casos de uso y adaptador HTTP. |
-| V2 | Adaptador relacional, migraciones y límites transaccionales para persistencia financiera. |
+| V1 | Módulos de Customer, Account, Transfer y Ledger con dominio, aplicación y puertos; contrato HTTP y pruebas unitarias de dominio y aplicación. No se usa un repositorio en memoria como almacenamiento de aplicación. |
+| V2 | Adaptadores relacionales, migraciones y límites transaccionales; conectan los puertos y habilitan la ejecución end-to-end con persistencia durable. |
 | V3 | Autenticación, autorización, secretos y auditoría en los límites apropiados, sin trasladar reglas financieras al controlador. |
 | V4 | Puertos y persistencia para idempotencia; protección frente a concurrencia y solicitudes repetidas. |
-| V5 | Dominio de pagos, puerto del proveedor y simulador; reserva y finalización idempotente en transacciones separadas de la llamada externa. |
+| V5 | Módulo Payment, puerto del proveedor y simulador controlado dentro del servicio; reserva y finalización idempotente en transacciones separadas de la llamada al simulador. |
 | V6 | Eventos versionados, outbox/inbox, productor, consumidores, reintentos y DLQ. |
 | V7 | Estados distribuidos, compensaciones, resiliencia ante simuladores y conciliación/liquidación. |
 | V8 | Medición de rendimiento, consultas e índices, caché opcional y procesamiento acotado en memoria. |
 | V9 | Métricas, logs, trazas, salud, apagado ordenado, despliegue y recuperación de persistencia y mensajería. |
 
-Las versiones agregan implementaciones y capacidades sobre la misma aplicación. No implican desplegar nueve servicios ni reescribir las reglas de versiones anteriores.
+Las versiones agregan capacidades sobre la misma aplicación desplegable. No implican desplegar nueve servicios ni reescribir las reglas de versiones anteriores.
 
-## 9. Transacciones, consistencia y errores
+## 9. Evolución posterior a V9: extracción a microservicios
+
+Una vez completadas V1–V9, los límites modulares sirven como base para estudiar la extracción gradual de capacidades a servicios independientes. Los adaptadores de integración locales pueden sustituirse por adaptadores de transporte, como REST, mensajería o gRPC, y la plataforma puede incorporar Spring Cloud Gateway, Config Server, descubrimiento y despliegue con Docker/Kubernetes según los objetivos de esa etapa.
+
+La extracción no es necesariamente un reemplazo mecánico de configuración o adaptadores. Cada servicio necesita propiedad clara de sus datos, contratos remotos versionados y decisiones explícitas sobre consistencia, transacciones distribuidas, reintentos y fallas de red. Es una ampliación de aprendizaje posterior a V9, no cambia el alcance de las nueve versiones.
+
+## 10. Transacciones, consistencia y errores
 
 - Una transacción ACID local protege los cambios que deben confirmarse juntos dentro de PostgreSQL.
 - Las restricciones de base de datos complementan las validaciones del dominio y protegen frente a carreras y escrituras concurrentes.
@@ -220,26 +215,27 @@ Las versiones agregan implementaciones y capacidades sobre la misma aplicación.
 
 El mecanismo concreto para aplicar límites transaccionales debe preservar la independencia del dominio. Si el framework requiere configuración o interceptores, estos se mantienen fuera del dominio y se documentan junto al adaptador de persistencia.
 
-## 10. Estrategia de pruebas
+## 11. Estrategia de pruebas
 
 - **Dominio:** pruebas unitarias rápidas para reglas, invariantes, límites monetarios y transiciones, sin Spring ni infraestructura.
-- **Aplicación:** pruebas de casos de uso con dobles de los puertos para validar coordinación, fallos y resultados.
+- **Aplicación:** pruebas unitarias de los casos de uso para validar coordinación, fallos y resultados.
 - **Adaptadores:** pruebas de integración para HTTP, PostgreSQL, Kafka, Redis o simuladores cuando se incorporen.
-- **Arquitectura:** verificaciones que impidan dependencias desde `domain` hacia frameworks/adaptadores y dependencias entre adaptadores que eviten los puertos.
+- **Arquitectura:** verificaciones que impidan dependencias desde `domain` hacia frameworks/adaptadores, importaciones cruzadas desde `domain`/`application` y dependencias cíclicas entre capacidades. Solo los adaptadores de infraestructura pueden importar contratos públicos de otros módulos.
 - **Concurrencia y recuperación:** pruebas explícitas para idempotencia, atomicidad, reintentos, resultados inciertos y restauración según los hitos de V4–V9.
 
 Las pruebas de dominio no deben requerir levantar toda la aplicación. Las pruebas de integración sí deben usar infraestructura reproducible y comprobar los contratos reales del adaptador.
 
-## 11. Convenciones para mantener la arquitectura
+## 12. Convenciones para mantener la arquitectura
 
 1. Antes de agregar una clase, identificar si representa una regla del dominio, un caso de uso, un puerto o una traducción de infraestructura.
-2. No importar Spring, JPA, Kafka o Redis desde `domain`.
-3. No permitir que controladores o consumidores implementen reglas financieras.
-4. No retornar entidades ORM ni DTO HTTP desde los puertos del núcleo.
-5. Mantener el código y los nombres en el paquete raíz existente `com.cristian.playment`.
-6. No crear servicios, módulos Maven ni infraestructura que la versión actual todavía no necesita.
-7. Actualizar este documento si una decisión arquitectónica cambia; actualizar los modelos de negocio solo si cambia el comportamiento prometido.
+2. No importar Spring, JPA, Kafka, Redis ni paquetes de otra capacidad desde `domain` o `application`.
+3. Las integraciones entre capacidades se realizan exclusivamente mediante un puerto del consumidor y un adaptador de su `infrastructure` que utiliza el contrato público del proveedor.
+4. No permitir que controladores o consumidores implementen reglas financieras.
+5. No retornar entidades ORM, DTO HTTP ni agregados internos de otra capacidad a través de los contratos entre módulos.
+6. El arranque se limita a iniciar la aplicación; no importa capacidades para integrarlas ni accede a detalles internos.
+7. Mantener el código y los nombres bajo el paquete raíz `com.cristian.playment`.
+8. Actualizar este documento si cambia una decisión arquitectónica; actualizar los modelos de negocio solo si cambia el comportamiento prometido.
 
-## 12. Relación con la documentación de versiones
+## 13. Relación con la documentación de versiones
 
 Este documento describe la organización y las decisiones técnicas transversales. Los contratos financieros y el alcance funcional siguen definidos por los [modelos de negocio](docs/modelo%20de%20negocio/); las decisiones específicas de implementación y sus criterios de validación se detallan en las [guías](docs/guias/). Si hubiera una discrepancia, no se debe inferir una regla financiera nueva desde esta arquitectura: se debe resolver contra el modelo de negocio y la guía de la versión correspondiente.

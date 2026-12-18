@@ -1,6 +1,6 @@
 # Ejercicios V1 — Transferencias internas
 
-Estos ejercicios se resuelven durante la implementación de V1, una vez revisada la documentación del proyecto. No requieren una tecnología específica salvo que el ejercicio de API indique lo contrario.
+Estos ejercicios desarrollan el dominio, los casos de uso de Application y las reglas de V1. El contrato HTTP también se define en esta versión. Los casos de uso se verifican con pruebas unitarias; los ejercicios que requieren conservar estado entre solicitudes se ejecutan end-to-end desde V2, cuando existe persistencia durable. V1 no usa un repositorio en memoria como sustituto de la base de datos.
 
 ## Guías relacionadas
 
@@ -13,9 +13,9 @@ Estos ejercicios se resuelven durante la implementación de V1, una vez revisada
 
 ### Ejercicio 1 — Mapa del dominio
 
-Representa Cliente, Cuenta de billetera, Fuente de fondos simulada, Transferencia y Movimiento contable. Indica qué datos esenciales conoce cada concepto y cómo se relacionan.
+Representa Cliente, Cuenta de billetera, Fuente de fondos simulada, Transferencia y Movimiento contable. Identifica también los value objects monetarios propios de Account, Transfer y Ledger, qué representa cada uno y cómo se relacionan con esos conceptos.
 
-**Criterios de validación:** se distingue la transferencia de sus movimientos; cada cliente tiene como máximo una billetera; cada transferencia completada relaciona exactamente un débito y un crédito.
+**Criterios de validación:** se distingue la transferencia de sus movimientos; cada cliente tiene como máximo una billetera; cada transferencia completada relaciona exactamente un débito y un crédito; no se introduce un módulo monetario compartido.
 
 ### Ejercicio 2 — Tabla de decisiones
 
@@ -33,15 +33,15 @@ Escribe las invariantes de V1 como afirmaciones que puedan verificarse antes y d
 
 ### Ejercicio 4 — Trazar una transferencia
 
-La fuente simulada comienza con 10 000 unidades menores. Carga 5 000 a la billetera de Ana y 2 000 a la de Bruno. Luego Ana transfiere 1 250 a Bruno. Dibuja todos los movimientos y calcula los saldos finales de las tres cuentas.
+La fuente simulada comienza con 100.00. Carga 50.00 a la billetera de Ana y 20.00 a la de Bruno. Luego Ana transfiere 12.50 a Bruno. Dibuja todos los movimientos y calcula los saldos finales de las tres cuentas.
 
-**Criterios de validación:** cada operación tiene movimientos equilibrados; Ana termina con 3 750, Bruno con 3 250 y la fuente con 3 000; el total sigue siendo 10 000.
+**Criterios de validación:** cada operación tiene movimientos equilibrados; Ana termina con 37.50, Bruno con 32.50 y la fuente con 30.00; el total sigue siendo 100.00.
 
 ### Ejercicio 5 — Límites y representación numérica
 
-Clasifica estos valores según V1: `"0"`, `"-1"`, `"1250"`, `"01"`, `"1.5"`, `"9223372036854775807"` y `"9223372036854775808"`. Verifica también una transferencia cuyo crédito haría superar el saldo máximo de la cuenta destino.
+Clasifica estos valores según V1: `"0.00"`, `"-1.00"`, `"12.50"`, `"01.00"`, `"1.5"`, `"1.500"` y `"0.01"`. Verifica que los importes no se redondean y que los saldos nunca quedan negativos.
 
-**Criterios de validación:** solo se aceptan cadenas decimales canónicas positivas dentro del límite definido en V1.2; no se redondea ni se desborda; cualquier rechazo deja saldos y ledger sin cambios.
+**Criterios de validación:** solo se aceptan cadenas decimales canónicas positivas con exactamente dos posiciones decimales para una transferencia; no se redondea; cada value object conserva importe y moneda; cualquier rechazo deja saldos y ledger sin cambios.
 
 ### Ejercicio 6 — Historial frente a saldo
 
@@ -51,15 +51,15 @@ Dado un conjunto de débitos y créditos de una cuenta, calcula el saldo y detec
 
 ## C. API y validación
 
-### Ejercicio 7 — Implementar el contrato de transferencia
+### Ejercicio 7 — Definir el contrato de transferencia
 
-Implementa las rutas y formatos fijados en la guía V1.3 para crear y consultar una transferencia, consultar un saldo y recorrer el historial de movimientos. No inventes rutas ni códigos de respuesta alternativos.
+Revisa y documenta las rutas y formatos fijados en la guía V1.3 para crear y consultar una transferencia, consultar un saldo y recorrer el historial de movimientos. Relaciona cada operación con su caso de uso de Application. La ejecución end-to-end con estado durable se realiza al implementar la persistencia en V2; no crees un almacenamiento en memoria para simularla.
 
-**Criterios de validación:** los campos, tipos, estados HTTP y códigos de error coinciden con la guía; la identidad proviene del principal del servidor; no se afirma éxito si no se registraron ambos movimientos.
+**Criterios de validación:** los campos, tipos, estados HTTP y códigos de error coinciden con la guía; se distingue el contrato de su ejecución; no se afirma éxito si no se registraron ambos movimientos.
 
 ### Ejercicio 8 — Revisión de una solicitud
 
-Para cada caso del Ejercicio 2, especifica qué debe devolver la API y qué estado financiero debe observarse después.
+Para cada caso del Ejercicio 2, especifica qué debe devolver la API, qué resultado produce el caso de uso y qué estado financiero debe observarse después. En V1 se resuelve con análisis del contrato y pruebas unitarias de Application; la prueba HTTP con estado persistido se ejecuta en V2.
 
 **Criterios de validación:** los rechazos no cambian saldos ni historial; un cliente no puede operar una cuenta ajena; la respuesta no expone información privada innecesaria.
 
@@ -73,19 +73,19 @@ Define pruebas para una transferencia por el saldo exacto, por un importe menor 
 
 ### Ejercicio 10 — Pruebas de fondos simulados
 
-Intenta cargar una billetera desde la fuente por un importe permitido y por otro superior a su saldo.
+Calcula una carga desde la fuente simulada por un importe permitido y otra por un importe superior a su saldo. La ejecución del flujo con estado conservado se realiza en V2.
 
-**Criterios de validación:** la carga válida mueve fondos con movimientos equilibrados; la carga excesiva se rechaza sin cambios parciales.
+**Criterios de validación:** el escenario válido debita la fuente y acredita la billetera por el mismo importe; el escenario excesivo se rechaza sin efectos. La ejecución con estado conservado corresponde a V2.
 
 ### Ejercicio 11 — Rechazo sin efectos
 
-Para cada tipo de rechazo de V1, captura saldos e historial antes y después de la solicitud.
+Para cada tipo de rechazo de V1, describe qué saldos e historial deberían observarse antes y después. Las pruebas unitarias de dominio pueden usar datos temporales; la verificación HTTP/persistente se realiza en V2.
 
 **Criterios de validación:** las diferencias son cero; no basta con verificar solamente el mensaje devuelto.
 
-### Ejercicio 12 — Prueba integradora V1
+### Ejercicio 12 — Integración de flujos V1 (ejecución en V2)
 
-Prepara un escenario con al menos tres billeteras y varios movimientos. Ejecuta transferencias válidas y rechazadas; al final verifica todas las invariantes financieras.
+Prepara un escenario con al menos tres billeteras y varios movimientos. Define transferencias válidas y rechazadas y las invariantes que debe verificar la prueba. Ejecuta el flujo end-to-end después de incorporar la persistencia de V2; no uses almacenamiento en memoria para conservar el estado.
 
 **Criterios de validación:** los saldos coinciden con el historial, ningún saldo es negativo, cada transferencia completada tiene su par contable y los fondos totales se conservan.
 
@@ -93,7 +93,8 @@ Prepara un escenario con al menos tres billeteras y varios movimientos. Ejecuta 
 
 Antes de avanzar a V2, deberías poder explicar sin depender del código:
 
-- por qué el dinero no se representa con punto flotante;
+- por qué el dinero se representa con `BigDecimal` de escala 2 y no con punto flotante binario;
+- qué encapsula cada value object monetario y por qué cada módulo define el suyo;
 - qué diferencia hay entre una transferencia y sus movimientos contables;
 - por qué débito y crédito deben aplicarse juntos;
 - cómo comprobar que un rechazo no produjo efectos;

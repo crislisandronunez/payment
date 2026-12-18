@@ -12,12 +12,12 @@ V2 usa PostgreSQL. El siguiente contrato relacional es la base obligatoria del e
 |---|---|
 | `customers` | `id UUID` (PK), `created_at TIMESTAMPTZ` (no nulo). |
 | `accounts` | `id UUID` (PK), `customer_id UUID` (FK nullable), `account_type` (`CUSTOMER` o `SYSTEM`), `currency CHAR(3)`, `created_at TIMESTAMPTZ` (no nulo). |
-| `transfers` | `id UUID` (PK), `source_account_id UUID` y `destination_account_id UUID` (FK a `accounts`), `amount_minor BIGINT`, `currency CHAR(3)`, `created_at TIMESTAMPTZ` (no nulo). Solo contiene transferencias completadas. |
-| `ledger_entries` | `id UUID` (PK), `transfer_id UUID` (FK a `transfers`), `account_id UUID` (FK a `accounts`), `direction` (`DEBIT` o `CREDIT`), `amount_minor BIGINT`, `created_at TIMESTAMPTZ` (no nulo). |
+| `transfers` | `id UUID` (PK), `source_account_id UUID` y `destination_account_id UUID` (FK a `accounts`), `amount NUMERIC`, `currency CHAR(3)`, `created_at TIMESTAMPTZ` (no nulo). Solo contiene transferencias completadas. |
+| `ledger_entries` | `id UUID` (PK), `transfer_id UUID` (FK a `transfers`), `account_id UUID` (FK a `accounts`), `direction` (`DEBIT` o `CREDIT`), `amount NUMERIC`, `created_at TIMESTAMPTZ` (no nulo). |
 
 Cada cliente tiene como máximo una cuenta `CUSTOMER`. Esa cuenta requiere `customer_id`; una cuenta `SYSTEM` no tiene cliente. Todas las cuentas usan la moneda única configurada en V1. La aplicación genera UUID para las entidades.
 
-`amount_minor` y `ledger_entries.amount_minor` deben estar entre 1 y `9 223 372 036 854 775 807`. La suma del ledger se calcula sin truncarla a `BIGINT`; antes de confirmar una operación, la aplicación comprueba que cada saldo resultante permanezca entre cero y ese máximo. La API sigue transmitiendo importes y saldos como cadenas decimales, según las guías V1.
+Los importes persistidos usan `NUMERIC`, que conserva decimales exactamente. La aplicación valida que cada valor tenga escala 2 antes de escribirlo y rechaza valores que requieran redondeo. La suma del ledger se calcula con aritmética decimal exacta y cada saldo resultante debe permanecer entre cero y expresarse con escala 2. La precisión máxima admitida por el motor de base de datos debe respetarse y cualquier exceso se rechaza, nunca se redondea silenciosamente. La API transmite importes y saldos como cadenas decimales con dos posiciones, según las guías V1.
 
 Las relaciones se expresan mediante claves primarias y foráneas. Cada transferencia referencia sus cuentas de origen y destino; cada movimiento referencia una transferencia y una cuenta. La fuente de fondos simulada se representa como una cuenta `SYSTEM`.
 
@@ -26,7 +26,7 @@ Las relaciones se expresan mediante claves primarias y foráneas. Cada transfere
 - Cada fila tiene una clave primaria estable.
 - Las claves foráneas impiden referencias a clientes, cuentas o transferencias inexistentes.
 - Los campos obligatorios se definen como no nulos.
-- Los importes de transferencia y movimiento se almacenan como enteros de unidades menores y deben ser positivos.
+- Los importes de transferencia y movimiento se almacenan como `NUMERIC`, deben ser positivos y tener como máximo dos posiciones decimales. La aplicación valida la escala antes de persistir para evitar redondeos implícitos.
 - El origen y el destino deben ser distintos.
 - Un movimiento indica si es débito o crédito; una transferencia no puede tener más de un movimiento de cada tipo.
 - Se aplica `UNIQUE (customer_id)` a las cuentas de cliente y `UNIQUE (transfer_id, direction)` a los movimientos.

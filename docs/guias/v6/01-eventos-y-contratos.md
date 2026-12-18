@@ -14,7 +14,7 @@ El comando puede rechazarse. Un evento publicado describe un cambio confirmado y
 ## Eventos V6
 
 - `WalletTransferCompleted`: transferencia completada con origen, destino, importe y moneda.
-- `PaymentStateChanged`: pago y estado nuevo, importe original del pago, importe de la operación que causó el cambio y moneda; la versión del cambio está en `aggregateVersion`.
+- `PaymentStateChanged`: pago y estado nuevo, importe original del pago, importe de la operación que causó el cambio y moneda; los importes usan escala 2 según V1.2 y la versión del cambio está en `aggregateVersion`.
 
 Un rechazo de transferencia que no crea una entidad de transferencia no genera un evento de transferencia completada. Los resultados persistidos del ciclo de pago sí pueden producir `PaymentStateChanged`.
 
@@ -39,29 +39,29 @@ Los mensajes usan JSON UTF-8 y el siguiente sobre obligatorio:
   "transferId": "550e8400-e29b-41d4-a716-446655440000",
   "sourceAccountId": "550e8400-e29b-41d4-a716-446655440001",
   "destinationAccountId": "550e8400-e29b-41d4-a716-446655440002",
-  "amountMinor": "1250",
+  "amount": "12.50",
   "currency": "USD"
 }
 ```
 
 ### `PaymentStateChanged`
 
-`aggregateId` es igual a `payload.paymentId`. `aggregateVersion` aumenta en uno por cada evento `PaymentStateChanged` del pago. V6 no emite evento por el estado transitorio `CREATED`; emite uno por cada operación de pago confirmada que cambia el agregado. Esto incluye cada reembolso parcial: dos reembolsos sucesivos pueden producir dos eventos con `status: "PARTIALLY_REFUNDED"`, pero con `operationId`, `operationAmountMinor` y `aggregateVersion` distintos. Un comando rechazado que no cambia el agregado no produce evento.
+`aggregateId` es igual a `payload.paymentId`. `aggregateVersion` aumenta en uno por cada evento `PaymentStateChanged` del pago. V6 no emite evento por el estado transitorio `CREATED`; emite uno por cada operación de pago confirmada que cambia el agregado. Esto incluye cada reembolso parcial: dos reembolsos sucesivos pueden producir dos eventos con `status: "PARTIALLY_REFUNDED"`, pero con `operationId`, `operationAmount` y `aggregateVersion` distintos. Un comando rechazado que no cambia el agregado no produce evento.
 
 ```json
 {
   "paymentId": "550e8400-e29b-41d4-a716-446655440003",
   "operationId": "550e8400-e29b-41d4-a716-446655440004",
   "status": "PARTIALLY_REFUNDED",
-  "paymentAmountMinor": "10000",
-  "operationAmountMinor": "2500",
+  "paymentAmount": "100.00",
+  "operationAmount": "25.00",
   "currency": "USD"
 }
 ```
 
-`paymentAmountMinor` es siempre el importe original del pago. `operationAmountMinor` es el importe del comando persistido que causó esta transición: autorización intentada, captura, importe liberado por void o importe de ese reembolso individual. En un reembolso parcial no representa el acumulado reembolsado. `operationId` identifica el registro interno de esa operación en Playment, no la referencia externa del proveedor.
+`paymentAmount` es siempre el importe original del pago. `operationAmount` es el importe del comando persistido que causó esta transición: autorización intentada, captura, importe liberado por void o importe de ese reembolso individual. En un reembolso parcial no representa el acumulado reembolsado. `operationId` identifica el registro interno de esa operación en Playment, no la referencia externa del proveedor.
 
-Todos los importes son cadenas decimales dentro del límite monetario de V1. `USD` es solo un valor ilustrativo; los códigos de moneda son los tres caracteres configurados para el sistema. Los consumidores obtienen el destinatario de la notificación desde el pago persistido; el evento no incluye correo ni datos personales.
+Todos los importes son cadenas decimales canónicas con exactamente dos posiciones, según V1.2. `USD` es solo un valor ilustrativo; los códigos de moneda son los tres caracteres configurados para el sistema. Los consumidores obtienen el destinatario de la notificación desde el pago persistido; el evento no incluye correo ni datos personales.
 
 No uses el tiempo de llegada al broker como sustituto del orden de negocio. La versión del agregado permite detectar duplicados, retrasos y saltos.
 

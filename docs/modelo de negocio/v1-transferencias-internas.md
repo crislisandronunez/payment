@@ -61,7 +61,7 @@ Los fondos iniciales se preparan como transferencias desde la fuente de fondos s
 5. El origen y el destino deben ser cuentas distintas y estar registradas en Playment.
 6. El cliente solicitante debe ser propietario de la cuenta de origen.
 7. El origen debe tener saldo suficiente para cubrir el importe completo.
-8. El importe se expresa en unidades menores de la moneda configurada; no se admiten valores aproximados de punto flotante ni importes superiores al límite representable fijado en la guía V1.2. Ningún saldo puede exceder ese mismo límite.
+8. Los importes y saldos se representan exactamente con dos posiciones decimales en la moneda única configurada. No se admiten punto flotante binario, importes con más de dos posiciones decimales ni redondeo silencioso; las validaciones de precisión y escala se definen en la guía V1.2.
 9. Una transferencia aceptada produce un débito en el origen y un crédito del mismo importe en el destino.
 10. Ambos movimientos forman una sola operación de negocio: se registran juntos o no se registra ninguno.
 11. Una transferencia válida queda completada inmediatamente. No existe estado pendiente en V1.

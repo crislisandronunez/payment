@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Usar conexiones de base de datos de forma acotada y comprobar el comportamiento real de PostgreSQL, no solo el de dobles de prueba.
+Usar conexiones de base de datos de forma acotada y comprobar el comportamiento real de PostgreSQL mediante pruebas de integración, además de las pruebas unitarias.
 
 ## Pool de conexiones
 

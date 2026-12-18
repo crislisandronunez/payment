@@ -6,13 +6,21 @@ Representar importes sin errores de redondeo y mantener una evidencia clara de c
 
 ## Representación del dinero
 
-Un importe siempre pertenece a una moneda. V1 usa una sola moneda, configurada para todo el sistema, y expresa los importes en sus unidades menores (por ejemplo, centavos si esa moneda los utiliza).
+Un importe siempre pertenece a una moneda. V1 usa una sola moneda, configurada para todo el sistema. En el dominio, el importe y su moneda se encapsulan en value objects inmutables propios de cada módulo; no existe un módulo monetario compartido:
 
-No se deben representar importes financieros con tipos binarios de punto flotante como `float` o `double`: muchas fracciones decimales no tienen una representación binaria exacta y pueden producir resultados inesperados. V1 representa las unidades menores con un entero positivo de hasta `9 223 372 036 854 775 807` inclusive, el máximo de un entero con signo de 64 bits. El saldo de cada cuenta debe permanecer entre cero y ese mismo máximo. Un importe o saldo que exceda el límite se rechaza sin cambios parciales.
+| Módulo | Value object | Representa |
+|---|---|---|
+| Account | `MoneyAccount` | El saldo de la cuenta; reemplaza a `Balance`. |
+| Transfer | `MoneyTransfer` | El importe y la moneda de la transferencia. |
+| Ledger | `MoneyLedger` | El importe y la moneda de cada movimiento contable. |
 
-En las interfaces JSON, `amountMinor` y `balanceMinor` se transmiten como cadenas decimales para evitar pérdida de precisión en clientes que no representan exactamente enteros de 64 bits. No se incluyen separadores, signo positivo, espacios ni ceros iniciales; el cero se representa como `"0"`.
+Cada value object usa `BigDecimal` internamente con escala exacta de dos posiciones decimales, por ejemplo `new BigDecimal("1250.00")`, y el tipo de moneda definido por su propio módulo. Las integraciones entre módulos traducen esos valores mediante sus adaptadores. El formato de presentación no pertenece al value object.
 
-La moneda y su escala deben conocerse explícitamente. No se debe asumir que todas las monedas tienen dos decimales ni mezclar importes de monedas distintas.
+No se deben representar importes financieros con tipos binarios de punto flotante como `float` o `double`: muchas fracciones decimales no tienen una representación binaria exacta y pueden producir resultados inesperados. `BigDecimal` permite operaciones decimales exactas, pero no define por sí solo la escala ni la política de redondeo. La escala de Playment V1 es siempre 2: se rechaza cualquier importe con más de dos posiciones decimales y no se redondea silenciosamente. Los valores creados desde texto deben construirse con cadenas decimales, no desde `double`.
+
+En las interfaces JSON, los importes y saldos se transmiten como cadenas decimales canónicas con exactamente dos posiciones decimales, por ejemplo `"1250.00"` o `"0.00"`. Los adaptadores traducen entre ese contrato y los value objects del dominio. No se incluyen separadores de miles, signo positivo ni espacios; la parte entera no lleva ceros iniciales, salvo el cero. Se usa punto como separador decimal, independientemente de la configuración regional.
+
+V1 configura una moneda y fija su escala del laboratorio en dos decimales. No se mezclan importes de monedas distintas ni se infiere la moneda a partir del formato numérico.
 
 ## Transferencia y movimientos
 
@@ -33,13 +41,12 @@ El saldo definido por el modelo es la suma de los movimientos contabilizados de 
 
 Antes de aceptar un importe, comprobar:
 
-- que sea un número entero de unidades menores;
-- que sea mayor que cero;
-- que no exceda `9 223 372 036 854 775 807`;
+- que el importe sea positivo;
+- que tenga como máximo dos posiciones decimales y pueda representarse exactamente con escala 2;
 - que pertenezca a la moneda configurada;
-- que no haya desbordamiento al calcular el nuevo saldo.
+- que el saldo resultante no sea negativo y respete la precisión y escala admitidas por el almacenamiento.
 
-No se redondean silenciosamente importes inválidos. Si una entrada contiene más precisión de la permitida, se rechaza.
+No se redondean silenciosamente importes inválidos. Un valor con más de dos posiciones decimales se rechaza; las operaciones y saldos se mantienen en escala 2.
 
 ## Errores frecuentes
 
@@ -48,4 +55,5 @@ No se redondean silenciosamente importes inválidos. Si una entrada contiene má
 - Registrar solo el débito o solo el crédito.
 - Permitir modificar o borrar movimientos ya contabilizados.
 - Confundir una carga de prueba con un depósito real.
-- Ignorar desbordamientos o la precisión propia de la moneda.
+- Construir un `BigDecimal` desde un `double` o aplicar redondeo implícito.
+- Ignorar la escala o la precisión propia de la moneda.

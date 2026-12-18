@@ -38,7 +38,7 @@ Un pago conserva como mínimo:
 
 - identificador propio;
 - cliente y comercio asociados;
-- importe positivo en unidades menores de la moneda única de V1 y dentro del límite monetario establecido en V1;
+- importe positivo en la moneda única de V1, representado con escala 2 conforme a la guía V1.2;
 - estado actual;
 - referencia ficticia del proveedor, si se generó;
 - fecha de creación y de cada cambio de estado;
@@ -79,7 +79,7 @@ Reglas:
 6. La captura es total: solo se puede capturar el importe completo autorizado y una sola vez.
 7. Una autorización puede cancelarse solo antes de ser capturada. Un pago `VOIDED` no puede capturarse.
 8. Solo se puede reembolsar un pago `CAPTURED` o `PARTIALLY_REFUNDED`.
-9. Se permiten reembolsos parciales. La suma de reembolsos nunca puede superar el importe capturado; todos los importes respetan el límite monetario de V1.
+9. Se permiten reembolsos parciales. La suma de reembolsos nunca puede superar el importe capturado; todos los importes respetan la escala 2 y la validación monetaria de V1.2.
 10. Una falla técnica del simulador antes de procesar captura, cancelación o reembolso no cambia el estado financiero actual del pago.
 11. Cada comando de pago tiene su propia clave de idempotencia. Repetir el mismo comando devuelve el resultado original; cambiar su contenido con la misma clave genera conflicto.
 12. Las operaciones de pago y sus cambios persistentes de estado se registran en el almacén persistente definido por V2. No se editan ni eliminan operaciones ya registradas.
